@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ofertas de Steam</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="theme-color" content="#e5392b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ofertas Steam">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;900&display=swap">
+<style>
+  :root {
+    --bg: #e8edf1; --ink: #13213a; --muted: #5b6b82; --card: #ffffff;
+    --tag: #e5392b; --tag-ink: #ffffff; --line: #c9d3dd; --focus: #1a5fd0;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1a2b; --ink: #e6edf7; --muted: #93a4bd; --card: #172640; --line: #26385a; --focus: #7db1ff; color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: "Archivo", system-ui, sans-serif; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  header { padding: 20px 16px 8px; max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 1.6rem; font-weight: 900; margin: 0 0 4px; letter-spacing: -0.02em; }
+  .status { color: var(--muted); font-size: 0.85rem; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 16px 12px; max-width: 720px; margin: 0 auto; }
+  .controls button, .controls select { font: inherit; font-size: 0.9rem; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+  .controls button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  :is(button, select, a):focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  ul { list-style: none; margin: 0 auto; padding: 0 16px 32px; max-width: 720px; display: grid; gap: 12px; }
+  a.game { display: grid; grid-template-columns: 1fr auto; background: var(--card); color: inherit; text-decoration: none; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  a.game:active { transform: scale(0.99); }
+  .info { padding: 12px 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; min-width: 0; }
+  .info img { width: 100%; max-height: 120px; object-fit: cover; border-radius: 3px; background: var(--line); }
+  .name { font-weight: 600; font-size: 1rem; line-height: 1.25; }
+  .prices { display: flex; align-items: baseline; gap: 8px; }
+  .now { font-weight: 900; font-size: 1.2rem; }
+  .was { color: var(--muted); text-decoration: line-through; font-size: 0.9rem; }
+  .off { background: var(--tag); color: var(--tag-ink); font-weight: 900; font-size: 1.6rem; display: grid; place-items: center; min-width: 84px; padding: 0 10px; letter-spacing: -0.02em; }
+  .rate { margin-left: auto; font-size: 0.8rem; color: var(--muted); }
+  .more { display: block; margin: 0 auto; font: inherit; padding: 10px 18px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+  .msg { text-align: center; color: var(--muted); padding: 40px 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ofertas de Steam</h1>
+  <div class="status" id="status" role="status">Cargando ofertas…</div>
+</header>
+<div class="controls">
+  <button data-min="0" aria-pressed="true">Todas</button>
+  <button data-min="50" aria-pressed="false">50 % o más</button>
+  <button data-min="75" aria-pressed="false">75 % o más</button>
+  <select id="sort" aria-label="Ordenar por">
+    <option value="popular">Más populares</option>
+    <option value="reviews">Mejor valorados</option>
+    <option value="discount">Mayor descuento</option>
+    <option value="price">Menor precio</option>
+  </select>
+  <select id="cc" aria-label="País de la tienda">
+    <option value="es">España</option><option value="mx">México</option><option value="ar">Argentina</option>
+    <option value="cl">Chile</option><option value="co">Colombia</option><option value="us">EE. UU.</option>
+  </select>
+</div>
+<ul id="list"></ul>
+
+<script>
+const PAGE = 50, REFRESH_MS = 60000;
+let items = [], total = 0, nextStart = 0, busy = false, gen = 0, minDiscount = 0, updatedAt = 0, loadingAll = false;
+const $ = (id) => document.getElementById(id);
+const serverSort = () => ($("sort").value === "discount" ? "popular" : $("sort").value);
+const hasMore = () => nextStart < total;
+
+const money = (cents, cur) => {
+  try { return new Intl.NumberFormat(undefined, { style: "currency", currency: cur }).format(cents / 100); }
+  catch { return (cents / 100).toFixed(2) + " " + cur; }
+};
+
+function card(g) {
+  const li = document.createElement("li");
+  const a = document.createElement("a");
+  a.className = "game"; a.href = g.url; a.target = "_blank"; a.rel = "noopener";
+  a.setAttribute("aria-label", `${g.name}, ${g.discount} % de descuento, abrir en Steam`);
+  a.innerHTML = '<div class="info"><img alt="" loading="lazy"><div class="name"></div><div class="prices"><span class="now"></span><span class="was"></span><span class="rate"></span></div></div><div class="off"></div>';
+  a.querySelector("img").src = g.image;
+  a.querySelector(".name").textContent = g.name;
+  a.querySelector(".now").textContent = g.finalText || money(g.final, g.currency);
+  a.querySelector(".was").textContent = g.originalText || (g.original ? money(g.original, g.currency) : "");
+  if (g.rating) a.querySelector(".rate").textContent = g.rating + " % positivas";
+  a.querySelector(".off").textContent = "−" + g.discount + " %";
+  li.appendChild(a);
+  return li;
+}
+
+function render() {
+  let shown = items.filter((g) => g.discount >= minDiscount);
+  if ($("sort").value === "discount") shown = shown.slice().sort((a, b) => b.discount - a.discount);
+  const frag = document.createDocumentFragment();
+  shown.forEach((g) => frag.appendChild(card(g)));
+  if (!shown.length && !hasMore() && !busy) frag.innerHTML = "";
+  const list = $("list");
+  list.replaceChildren(frag);
+  if (!shown.length && !hasMore() && !busy) list.innerHTML = '<li class="msg">No hay ofertas con ese filtro ahora mismo.</li>';
+  if (hasMore()) {
+    const li = document.createElement("li");
+    li.id = "sentinel";
+    li.innerHTML = '<button class="more" type="button"></button>';
+    li.querySelector("button").textContent = busy ? "Cargando…" : "Cargar todas las ofertas (" + total + ")";
+    li.querySelector("button").onclick = loadAll;
+    list.appendChild(li);
+    io.observe(li);
+  }
+  tickStatus();
+}
+
+function tickStatus() {
+  if (!updatedAt) return;
+  const s = Math.max(0, Math.round((Date.now() - updatedAt) / 1000));
+  const ago = s < 60 ? s + " s" : Math.floor(s / 60) + " min";
+  $("status").textContent = `${items.length} de ${total} ofertas · actualizado hace ${ago}`;
+}
+
+async function fetchPage(start) {
+  const res = await fetch(`/api/deals?cc=${$("cc").value}&sort=${serverSort()}&start=${start}`);
+  if (!res.ok) throw new Error();
+  return res.json();
+}
+
+function merge(list) {
+  const seen = new Set(items.map((g) => g.id));
+  for (const g of list) if (!seen.has(g.id)) { seen.add(g.id); items.push(g); }
+}
+
+async function loadMore(batch = 1) {
+  if (busy || !hasMore() && items.length) return;
+  busy = true; const my = gen;
+  try {
+    const starts = Array.from({ length: batch }, (_, i) => nextStart + i * PAGE).filter((x) => !total || x < total);
+    const pages = await Promise.all(starts.map(fetchPage));
+    if (my !== gen) return;
+    pages.forEach((p) => { total = p.total; updatedAt = p.updatedAt; merge(p.items); });
+    nextStart += starts.length * PAGE;
+    if (total <= 50 && pages[0] && pages[0].items.length) nextStart = total; // lista corta (plan B)
+  } catch {
+    if (my === gen) $("status").textContent = "No se pudo conectar con Steam. Reintenta en un momento.";
+  } finally {
+    if (my === gen) { busy = false; render(); }
+  }
+}
+
+async function loadAll() {
+  if (loadingAll) return;
+  loadingAll = true;
+  while (hasMore() || !items.length) {
+    const before = nextStart, my = gen;
+    await loadMore(4);
+    if (my !== gen || nextStart === before) break;
+    $("status").textContent = `Cargando ofertas… ${items.length} de ${total}`;
+  }
+  loadingAll = false;
+}
+
+function reset() {
+  gen++; items = []; total = 0; nextStart = 0; busy = false; loadingAll = false;
+  $("list").replaceChildren(); $("status").textContent = "Cargando ofertas…";
+}
+
+async function refresh() {
+  const my = gen;
+  try {
+    const p = await fetchPage(0);
+    if (my !== gen) return;
+    const byId = new Map(p.items.map((g) => [g.id, g]));
+    items = items.map((g) => byId.get(g.id) || g);
+    updatedAt = p.updatedAt; total = Math.max(total, p.total);
+    render();
+  } catch {}
+}
+
+const io = new IntersectionObserver((es) => {
+  if (es.some((e) => e.isIntersecting) && !busy && !loadingAll) loadMore(1);
+}, { rootMargin: "800px" });
+
+document.querySelectorAll("[data-min]").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("[data-min]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  minDiscount = +b.dataset.min; render();
+}));
+let lastServerSort = "popular";
+$("sort").addEventListener("change", () => {
+  if ($("sort").value === "discount") { render(); loadAll(); return; }
+  if (serverSort() !== lastServerSort) { lastServerSort = serverSort(); reset(); loadMore(); } else render();
+});
+$("cc").addEventListener("change", () => { reset(); loadMore(); });
+setInterval(refresh, REFRESH_MS);
+setInterval(tickStatus, 1000);
+loadMore();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+</script>
+</body>
+</html>
