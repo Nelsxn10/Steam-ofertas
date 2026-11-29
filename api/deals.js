@@ -16,6 +16,7 @@ async function fromSearch(cc, start, sort) {
     items.push({
       id: +id, name: decode(name), discount,
       rating: +((b.match(/search_review_summary[^>]*data-tooltip-html="[^"]*?(\d{1,3})%/) || [])[1]) || null,
+      reviews: +(((b.match(/search_review_summary[^>]*data-tooltip-html="[^"]*?%[^"0-9]*([\d.,]+)/) || [])[1] || "").replace(/\D/g, "")) || 0,
       final: +(b.match(/data-price-final="(\d+)"/) || [])[1] || 0,
       finalText: decode((b.match(/discount_final_price[^>]*>([\s\S]*?)<\/div>/) || [])[1] || ""),
       originalText: decode((b.match(/discount_original_price[^>]*>([\s\S]*?)<\/div>/) || [])[1] || ""),
