@@ -1,5 +1,5 @@
 // Service worker mínimo: guarda la página para abrirla al instante; los datos siempre van a la red.
-const CACHE = "ofertas-v3";
+const CACHE = "ofertas-v4";
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/manifest.webmanifest"])));
   self.skipWaiting();
