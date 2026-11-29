@@ -58,6 +58,7 @@
     <option value="popular">Más populares</option>
     <option value="reviews">Mejor valorados</option>
     <option value="discount">Mayor descuento</option>
+    <option value="value">Barato y bien valorado</option>
     <option value="price">Menor precio</option>
   </select>
   <select id="cc" aria-label="País de la tienda">
@@ -71,7 +72,8 @@
 const PAGE = 50, REFRESH_MS = 60000;
 let items = [], total = 0, nextStart = 0, busy = false, gen = 0, minDiscount = 0, updatedAt = 0, loadingAll = false;
 const $ = (id) => document.getElementById(id);
-const serverSort = () => ($("sort").value === "discount" ? "popular" : $("sort").value);
+const clientSort = () => ["discount", "value"].includes($("sort").value);
+const serverSort = () => (clientSort() ? "popular" : $("sort").value);
 const hasMore = () => nextStart < total;
 
 const money = (cents, cur) => {
@@ -97,7 +99,9 @@ function card(g) {
 
 function render() {
   let shown = items.filter((g) => g.discount >= minDiscount);
-  if ($("sort").value === "discount") shown = shown.slice().sort((a, b) => b.discount - a.discount);
+  const mode = $("sort").value;
+  if (mode === "discount") shown = shown.slice().sort((a, b) => b.discount - a.discount);
+  if (mode === "value") shown = shown.filter((g) => g.rating >= 80 && g.reviews >= 100).sort((a, b) => a.final - b.final);
   const frag = document.createDocumentFragment();
   shown.forEach((g) => frag.appendChild(card(g)));
   if (!shown.length && !hasMore() && !busy) frag.innerHTML = "";
@@ -190,7 +194,7 @@ document.querySelectorAll("[data-min]").forEach((b) => b.addEventListener("click
 }));
 let lastServerSort = "popular";
 $("sort").addEventListener("change", () => {
-  if ($("sort").value === "discount") { render(); loadAll(); return; }
+  if (clientSort()) { render(); loadAll(); return; }
   if (serverSort() !== lastServerSort) { lastServerSort = serverSort(); reset(); loadMore(); } else render();
 });
 $("cc").addEventListener("change", () => { reset(); loadMore(); });
